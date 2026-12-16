@@ -31,7 +31,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import upca.example.cloudpad.ui.components.MyTopBar
@@ -42,7 +42,7 @@ fun NoteEditorScreen(
     noteId: String?,
     navController: NavController = rememberNavController(),
     onNavigateBack: () -> Unit = { navController.popBackStack() },
-    viewModel: NoteEditorViewModel = viewModel()
+    viewModel: NoteEditorViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
 

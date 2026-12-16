@@ -6,13 +6,14 @@
 
 ### Real-Time Note Management System for Android
 
-> A native Android application built with **Kotlin**, **Jetpack Compose**, **MVVM**, and **Firebase (BaaS)** — delivering multi-provider authentication, real-time cloud synchronization, and debounced auto-save.
+> A native Android application built with **Kotlin**, **Jetpack Compose**, **Clean Architecture (MVVM)**, **Dagger Hilt**, and **Firebase (BaaS)** — delivering multi-provider authentication, real-time cloud synchronization, and debounced auto-save.
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Coroutines_%26_Flow-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Firebase](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
-[![Architecture](https://img.shields.io/badge/Architecture-MVVM_%2B_UDF-181717?style=flat-square)](https://developer.android.com/topic/architecture)
+[![Hilt](https://img.shields.io/badge/DI-Dagger_Hilt-2C4B7C?style=flat-square)](https://dagger.dev/hilt/)
+[![Architecture](https://img.shields.io/badge/Architecture-Clean_MVVM_%2B_Hilt-181717?style=flat-square)](https://developer.android.com/topic/architecture)
 
 </div>
 
@@ -25,6 +26,7 @@
 - [Data Modeling Architecture (Cloud Firestore)](#data-modeling-architecture-cloud-firestore)
 - [Key Features](#key-features)
 - [Software Architecture](#software-architecture)
+  - [Architectural Benefits](#architectural-benefits)
 - [Project Structure](#project-structure)
 - [Setup and Installation](#setup-and-installation)
 - [Author](#author)
@@ -107,10 +109,10 @@ service cloud.firestore {
 - Native federated authentication via Google Sign-In.
 - Client-side input validation for email formatting and minimum password requirements.
 - Complete mapping of Firebase exception codes into clear, user-friendly error messages.
-- Reactive navigation driven directly by authentication state (`currentUser != null`).
+- Reactive navigation driven by authentication state via `AuthViewModel` and `AuthRepository` (without exposing Firebase to the UI layer).
 
 ### Note Management and Real-Time Sync
-- Continuous observation of the user's subcollection via `addSnapshotListener`, reflecting changes in real time without manual refresh (*pull-to-refresh*).
+- Continuous observation of the user's subcollection via `snapshotFlow()` (backed by `addSnapshotListener`) encapsulated inside `NoteRepository`, reflecting changes in real time without manual refresh (*pull-to-refresh*).
 - Dynamic sorting of notes in descending chronological order by last modification timestamp.
 - Immediate, reactive grid updates upon note deletion.
 
@@ -124,33 +126,43 @@ service cloud.firestore {
 
 ## Software Architecture
 
-CloudPad follows Google's recommended modern Android architecture guidelines:
+CloudPad follows **Clean Architecture** combined with **MVVM** and **Dependency Injection (Dagger Hilt)** to keep presentation, state coordination, and data access decoupled and testable:
 
 ```text
 ╔══════════════════════════════════════════════════════════════════╗
 ║                    UI LAYER — Jetpack Compose                    ║
 ║        AuthScreen · NotesListScreen · NoteEditorScreen           ║
-║             MyTopBar · NoteCard · Navigation Compose             ║
+║        MainActivity (@AndroidEntryPoint) · hiltViewModel()       ║
 ╚════════════════════════════════╤═════════════════════════════════╝
                                  │  UI Events · StateFlow
 ╔════════════════════════════════▼═════════════════════════════════╗
 ║                PRESENTATION LAYER — MVVM & UDF                   ║
 ║     AuthViewModel · NoteListViewModel · NoteEditorViewModel      ║
-║        Kotlin Coroutines (viewModelScope) · 500ms Debounce       ║
+║            @HiltViewModel · Coroutines · ResultWrapper           ║
 ╚════════════════════════════════╤═════════════════════════════════╝
-                                 │  Firebase Android SDK
+                                 │  Flow<ResultWrapper<T>>
 ╔════════════════════════════════▼═════════════════════════════════╗
-║                   CLOUD LAYER — Firebase BaaS                    ║
+║                  DATA / REPOSITORY LAYER — BaaS                  ║
+║        AuthRepository · NoteRepository · RepositoryHelpers       ║
+║      ResultWrapper (Loading / Success / Error) · AppModule       ║
+╚════════════════════════════════╤═════════════════════════════════╝
+                                 │  @Inject (FirebaseAuth / Firestore)
+╔════════════════════════════════▼═════════════════════════════════╗
+║                   DATA SOURCE — Firebase BaaS                    ║
 ║   Firebase Authentication (Email & Google) · Cloud Firestore     ║
-║      Real-Time Snapshot Listeners · UID-Scoped Security Rules    ║
 ╚══════════════════════════════════════════════════════════════════╝
 ```
 
-- **Presentation Pattern:** Model-View-ViewModel (MVVM).
+- **Presentation Pattern:** Model-View-ViewModel (MVVM) — Compose Views observe immutable state; ViewModels coordinate UI logic; Repositories handle data access.
+- **State Wrapping:** Uniform `ResultWrapper<T>` (`Loading`, `Success`, `Error`) across repository `Flow` streams.
+- **Dependency Injection:** Dagger Hilt (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `@Inject`, `@Module` / `@Provides`).
 - **State Management:** Unidirectional Data Flow (UDF) with `StateFlow` and `MutableStateFlow`.
-- **Concurrency:** Kotlin Coroutines (`viewModelScope`) for background asynchronous operations and debounced saves.
-- **UI Toolkit:** 100% declarative Jetpack Compose with Material Design 3 (Light and Dark themes).
-- **Navigation:** Navigation Compose with typed routes and arguments.
+- **Concurrency:** Kotlin Coroutines (`viewModelScope`, `callbackFlow`, `Dispatchers.IO`) for background operations and debounced auto-save.
+
+### Architectural Benefits
+- **Testability:** ViewModels depend on injected `AuthRepository` and `NoteRepository` abstractions rather than static Firebase singletons, allowing unit tests to mock repositories and verify `Loading`, `Success`, and `Error` transitions without a live backend.
+- **Swapping Data Sources:** Because Firebase Auth and Cloud Firestore are encapsulated inside `AuthRepository`, `NoteRepository`, and `AppModule`, migrating to Room, Retrofit/OkHttp, or another backend only requires changing the repository/module implementation without touching the UI or ViewModels.
+- **Single Responsibility (SRP):** Each layer has one clear responsibility — Composables render state, ViewModels manage screen state and user events, Repositories orchestrate data streams and error mapping, and `AppModule` manages dependency provisioning.
 
 ---
 
@@ -159,24 +171,32 @@ CloudPad follows Google's recommended modern Android architecture guidelines:
 ```text
 app/src/main/java/upca/example/cloudpad/
 │
-├── MainActivity.kt                      # Entry point, session state handling, and navigation routes
+├── CloudPadApp.kt                       # Application class annotated with @HiltAndroidApp
+├── AppModule.kt                         # Hilt @Module providing FirebaseAuth & FirebaseFirestore
+├── MainActivity.kt                      # @AndroidEntryPoint, navigation host, session check via ViewModel
 │
 ├── models/
 │   └── Note.kt                          # Note data model
+│
+├── repositories/
+│   ├── AuthRepository.kt                # Encapsulates FirebaseAuth operations & error mapping
+│   ├── NoteRepository.kt                # Encapsulates Firestore subcollection CRUD & snapshotFlow
+│   ├── RepositoryHelpers.kt             # Firestore Query/DocumentReference snapshotFlow extensions
+│   └── ResultWrapper.kt                 # Sealed class for Loading / Success / Error states
 │
 ├── ui/
 │   ├── screens/
 │   │   ├── auth/
 │   │   │   ├── AuthScreen.kt            # Authentication UI (Email/Password & Google Sign-In)
-│   │   │   └── AuthViewModel.kt         # Authentication business logic
+│   │   │   └── AuthViewModel.kt         # @HiltViewModel for authentication state
 │   │   │
 │   │   ├── noteList/
 │   │   │   ├── NotesListScreen.kt       # Grid-based notes listing UI
-│   │   │   └── NoteListViewModel.kt     # Real-time subcollection snapshot listener
+│   │   │   └── NoteListViewModel.kt     # @HiltViewModel observing real-time notes Flow
 │   │   │
 │   │   └── noteEdit/
 │   │       ├── NoteEditorScreen.kt      # Note editor UI with live auto-save status
-│   │       └── NoteEditorViewModel.kt   # Debounced persistence logic
+│   │       └── NoteEditorViewModel.kt   # @HiltViewModel with debounced auto-save
 │   │
 │   ├── components/
 │   │   ├── MyTopBar.kt                  # Modular top bar with live sync status indicator

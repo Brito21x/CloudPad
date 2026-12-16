@@ -2,14 +2,19 @@ package upca.example.cloudpad.ui.screens.noteList
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.firestore
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import upca.example.cloudpad.models.Note
+import upca.example.cloudpad.repositories.AuthRepository
+import upca.example.cloudpad.repositories.NoteRepository
+import upca.example.cloudpad.repositories.ResultWrapper
+import javax.inject.Inject
 
 data class NotesListUiState(
     val notes: List<Note> = emptyList(),
@@ -18,64 +23,58 @@ data class NotesListUiState(
     val error: String? = null
 )
 
-class NoteListViewModel : ViewModel() {
+@HiltViewModel
+class NoteListViewModel @Inject constructor(
+    private val noteRepository: NoteRepository,
+    private val authRepository: AuthRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NotesListUiState())
     val uiState: StateFlow<NotesListUiState> = _uiState.asStateFlow()
 
-    private val auth = Firebase.auth
-    private val db = Firebase.firestore
-
     init {
-        _uiState.update { it.copy(userEmail = auth.currentUser?.email) }
+        _uiState.update { it.copy(userEmail = authRepository.currentUserEmail()) }
         listenToNotes()
     }
 
     private fun listenToNotes() {
-        val currentUser = auth.currentUser ?: return
-        _uiState.update { it.copy(isLoading = true) }
-
-        db.collection("users")
-            .document(currentUser.uid)
-            .collection("notes")
-            .addSnapshotListener { snapshot, e ->
-                if (e != null) {
-                    Log.w("CloudPad", "Erro ao carregar notas", e)
-                    _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
-                    return@addSnapshotListener
+        noteRepository.fetchNotes().onEach { resultWrapper ->
+            when (resultWrapper) {
+                is ResultWrapper.Loading -> {
+                    _uiState.update { it.copy(isLoading = true) }
                 }
-
-                val notesList = mutableListOf<Note>()
-                if (snapshot != null) {
-                    for (doc in snapshot.documents) {
-                        val note = doc.toObject(Note::class.java) ?: Note()
-                        note.id = doc.id
-                        notesList.add(note)
+                is ResultWrapper.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            notes = resultWrapper.data ?: emptyList(),
+                            isLoading = false,
+                            error = null
+                        )
                     }
                 }
-                notesList.sortByDescending { it.updatedAt?.toDate() }
-
-                _uiState.update {
-                    it.copy(
-                        notes = notesList,
-                        isLoading = false,
-                        error = null
-                    )
+                is ResultWrapper.Error -> {
+                    Log.w("CloudPad", "Erro ao carregar notas: ${resultWrapper.message}")
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = resultWrapper.message
+                        )
+                    }
                 }
             }
+        }.launchIn(viewModelScope)
     }
 
     fun deleteNote(noteId: String) {
-        val currentUser = auth.currentUser ?: return
-        db.collection("users")
-            .document(currentUser.uid)
-            .collection("notes")
-            .document(noteId)
-            .delete()
+        noteRepository.deleteNote(noteId).onEach { resultWrapper ->
+            if (resultWrapper is ResultWrapper.Error) {
+                _uiState.update { it.copy(error = resultWrapper.message) }
+            }
+        }.launchIn(viewModelScope)
     }
 
     fun signOut(onSignedOut: () -> Unit) {
-        auth.signOut()
+        authRepository.signOut()
         onSignedOut()
     }
 }
