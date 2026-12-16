@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +19,7 @@ import javax.inject.Inject
 
 data class NotesListUiState(
     val notes: List<Note> = emptyList(),
+    val showFavoritesOnly: Boolean = false,
     val isLoading: Boolean = false,
     val userEmail: String? = null,
     val error: String? = null
@@ -32,12 +34,25 @@ class NoteListViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(NotesListUiState())
     val uiState: StateFlow<NotesListUiState> = _uiState.asStateFlow()
 
+    private var localNotesJob: Job? = null
+
     init {
         _uiState.update { it.copy(userEmail = authRepository.currentUserEmail()) }
-        listenToNotes()
+        observeLocalCache()
+        syncRemoteNotes()
     }
 
-    private fun listenToNotes() {
+    private fun observeLocalCache() {
+        localNotesJob?.cancel()
+        localNotesJob = noteRepository
+            .observeLocalNotes(_uiState.value.showFavoritesOnly)
+            .onEach { localNotes ->
+                _uiState.update { it.copy(notes = localNotes) }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private fun syncRemoteNotes() {
         noteRepository.fetchNotes().onEach { resultWrapper ->
             when (resultWrapper) {
                 is ResultWrapper.Loading -> {
@@ -46,7 +61,6 @@ class NoteListViewModel @Inject constructor(
                 is ResultWrapper.Success -> {
                     _uiState.update {
                         it.copy(
-                            notes = resultWrapper.data ?: emptyList(),
                             isLoading = false,
                             error = null
                         )
@@ -61,6 +75,19 @@ class NoteListViewModel @Inject constructor(
                         )
                     }
                 }
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    fun toggleFavoritesFilter() {
+        _uiState.update { it.copy(showFavoritesOnly = !it.showFavoritesOnly) }
+        observeLocalCache()
+    }
+
+    fun toggleFavorite(note: Note) {
+        noteRepository.toggleFavorite(note.id, !note.isFavorite).onEach { resultWrapper ->
+            if (resultWrapper is ResultWrapper.Error) {
+                _uiState.update { it.copy(error = resultWrapper.message) }
             }
         }.launchIn(viewModelScope)
     }

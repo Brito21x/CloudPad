@@ -12,6 +12,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Coroutines_%26_Flow-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Firebase](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Room](https://img.shields.io/badge/Local_DB-Room_(SQLite)-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Hilt](https://img.shields.io/badge/DI-Dagger_Hilt-2C4B7C?style=flat-square)](https://dagger.dev/hilt/)
 [![Architecture](https://img.shields.io/badge/Architecture-Clean_MVVM_%2B_Hilt-181717?style=flat-square)](https://developer.android.com/topic/architecture)
 
@@ -111,10 +112,12 @@ service cloud.firestore {
 - Complete mapping of Firebase exception codes into clear, user-friendly error messages.
 - Reactive navigation driven by authentication state via `AuthViewModel` and `AuthRepository` (without exposing Firebase to the UI layer).
 
-### Note Management and Real-Time Sync
-- Continuous observation of the user's subcollection via `snapshotFlow()` (backed by `addSnapshotListener`) encapsulated inside `NoteRepository`, reflecting changes in real time without manual refresh (*pull-to-refresh*).
+### Note Management, Offline Cache, and Bookmarks
+- Continuous observation of the user's subcollection via `snapshotFlow()` (backed by `addSnapshotListener`) encapsulated inside `NoteRepository`, syncing remote updates into the local **Room (SQLite)** cache.
+- Offline-first resilience: local `NoteEntity` records are served reactively from `NoteDao` via `Flow` and `Dispatchers.IO` even when offline.
+- Bookmarks / Favorites support: users can bookmark notes (`isFavorite`) and filter the grid between all notes and favorites.
 - Dynamic sorting of notes in descending chronological order by last modification timestamp.
-- Immediate, reactive grid updates upon note deletion.
+- Immediate, reactive grid updates upon note deletion (removed from both Room and Firestore).
 
 ### Debounced Auto-Save Mechanism
 - Continuous observation of text changes in the note editor.
@@ -148,16 +151,17 @@ CloudPad follows **Clean Architecture** combined with **MVVM** and **Dependency 
 ╚════════════════════════════════╤═════════════════════════════════╝
                                  │  @Inject (FirebaseAuth / Firestore)
 ╔════════════════════════════════▼═════════════════════════════════╗
-║                   DATA SOURCE — Firebase BaaS                    ║
-║   Firebase Authentication (Email & Google) · Cloud Firestore     ║
+║                   DATA SOURCES — Remote & Local                  ║
+║   Firebase Auth & Cloud Firestore (Remote) · Room SQLite (Cache) ║
 ╚══════════════════════════════════════════════════════════════════╝
 ```
 
 - **Presentation Pattern:** Model-View-ViewModel (MVVM) — Compose Views observe immutable state; ViewModels coordinate UI logic; Repositories handle data access.
+- **Local Persistence (Room / SQLite):** `NoteEntity` (`@Entity`), `NoteDao` (`@Dao` with `suspend` queries and `Flow`), and `CloudPadDatabase` (`@Database`) implementing the thread-safe **Singleton** pattern (`@Volatile` + `synchronized`) and provided via Hilt `@Singleton`.
 - **State Wrapping:** Uniform `ResultWrapper<T>` (`Loading`, `Success`, `Error`) across repository `Flow` streams.
 - **Dependency Injection:** Dagger Hilt (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `@Inject`, `@Module` / `@Provides`).
 - **State Management:** Unidirectional Data Flow (UDF) with `StateFlow` and `MutableStateFlow`.
-- **Concurrency:** Kotlin Coroutines (`viewModelScope`, `callbackFlow`, `Dispatchers.IO`) for background operations and debounced auto-save.
+- **Concurrency:** Kotlin Coroutines (`viewModelScope`, `callbackFlow`, `withContext(Dispatchers.IO)`) for background database/network operations and debounced auto-save.
 
 ### Architectural Benefits
 - **Testability:** ViewModels depend on injected `AuthRepository` and `NoteRepository` abstractions rather than static Firebase singletons, allowing unit tests to mock repositories and verify `Loading`, `Success`, and `Error` transitions without a live backend.
@@ -177,6 +181,11 @@ app/src/main/java/upca/example/cloudpad/
 │
 ├── models/
 │   └── Note.kt                          # Note data model
+│
+├── database/
+│   ├── CloudPadDatabase.kt              # Room @Database with thread-safe Singleton getInstance()
+│   ├── NoteDao.kt                       # @Dao with suspend queries & Flow observers
+│   └── NoteEntity.kt                    # @Entity for local SQLite note cache & favorites
 │
 ├── repositories/
 │   ├── AuthRepository.kt                # Encapsulates FirebaseAuth operations & error mapping

@@ -7,5 +7,6 @@ data class Note(
     var userId: String = "",
     var title: String = "",
     var content: String = "",
-    var updatedAt: Timestamp? = null
+    var updatedAt: Timestamp? = null,
+    var isFavorite: Boolean = false
 )

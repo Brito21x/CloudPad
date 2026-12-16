@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -62,6 +64,12 @@ fun NotesListScreen(
         onDeleteNote = { noteId ->
             viewModel.deleteNote(noteId)
         },
+        onToggleFavorite = { note ->
+            viewModel.toggleFavorite(note)
+        },
+        onToggleFavoritesFilter = {
+            viewModel.toggleFavoritesFilter()
+        },
         onSignOutClick = {
             viewModel.signOut {
                 navController.navigate(Screen.Auth.route) {
@@ -78,6 +86,8 @@ fun NotesListContent(
     onAddNoteClick: () -> Unit,
     onNoteClick: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
+    onToggleFavorite: (Note) -> Unit = {},
+    onToggleFavoritesFilter: () -> Unit = {},
     onSignOutClick: () -> Unit
 ) {
     Scaffold(
@@ -86,6 +96,13 @@ fun NotesListContent(
                 title = "CloudPad",
                 isBaseScreen = true,
                 actions = {
+                    IconButton(onClick = onToggleFavoritesFilter) {
+                        Icon(
+                            imageVector = if (uiState.showFavoritesOnly) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = "Filtrar favoritos",
+                            tint = if (uiState.showFavoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = onSignOutClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
@@ -135,7 +152,8 @@ fun NotesListContent(
                             NoteCard(
                                 note = note,
                                 onClick = { onNoteClick(note.id) },
-                                onDelete = { onDeleteNote(note.id) }
+                                onDelete = { onDeleteNote(note.id) },
+                                onToggleFavorite = { onToggleFavorite(note) }
                             )
                         }
                     }
