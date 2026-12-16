@@ -182,7 +182,7 @@ app/src/main/java/upca/example/cloudpad/
 ├── models/
 │   └── Note.kt                          # Note data model
 │
-├── database/
+├── roomDatabase/
 │   ├── CloudPadDatabase.kt              # Room @Database with thread-safe Singleton getInstance()
 │   ├── NoteDao.kt                       # @Dao with suspend queries & Flow observers
 │   └── NoteEntity.kt                    # @Entity for local SQLite note cache & favorites

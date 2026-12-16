@@ -1,4 +1,4 @@
-package upca.example.cloudpad.database
+package upca.example.cloudpad.roomDatabase
 
 import android.content.Context
 import androidx.room.Database

@@ -12,10 +12,10 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import upca.example.cloudpad.database.NoteDao
-import upca.example.cloudpad.database.NoteEntity
-import upca.example.cloudpad.database.toEntity
-import upca.example.cloudpad.database.toNote
+import upca.example.cloudpad.roomDatabase.NoteDao
+import upca.example.cloudpad.roomDatabase.NoteEntity
+import upca.example.cloudpad.roomDatabase.toEntity
+import upca.example.cloudpad.roomDatabase.toNote
 import upca.example.cloudpad.models.Note
 import javax.inject.Inject
 
@@ -73,9 +73,8 @@ class NoteRepository @Inject constructor(
                     for (doc in snapshot.documents) {
                         val note = doc.toObject(Note::class.java) ?: Note()
                         note.id = doc.id
-                        if (!doc.contains("isFavorite")) {
-                            note.isFavorite = localMap[doc.id]?.isFavorite ?: false
-                        }
+                        note.isFavorite = doc.getBoolean("isFavorite")
+                            ?: (localMap[doc.id]?.isFavorite ?: false)
                         notesList.add(note)
                     }
                     notesList.sortByDescending { it.updatedAt?.toDate() }
@@ -126,9 +125,8 @@ class NoteRepository @Inject constructor(
                 val note = document.toObject(Note::class.java)
                 note?.id = document.id
                 if (note != null) {
-                    if (!document.contains("isFavorite")) {
-                        note.isFavorite = cachedNote?.isFavorite ?: false
-                    }
+                    note.isFavorite = document.getBoolean("isFavorite")
+                        ?: (cachedNote?.isFavorite ?: false)
                     withContext(Dispatchers.IO) {
                         noteDao.upsertNote(note.toEntity())
                     }
@@ -188,7 +186,6 @@ class NoteRepository @Inject constructor(
                 .collection("notes")
                 .document(noteId)
                 .set(noteData, SetOptions.merge())
-                .await()
 
             emit(ResultWrapper.Success(Unit))
         } catch (e: Exception) {
@@ -214,7 +211,6 @@ class NoteRepository @Inject constructor(
                 .collection("notes")
                 .document(noteId)
                 .set(mapOf("isFavorite" to isFavorite), SetOptions.merge())
-                .await()
 
             emit(ResultWrapper.Success(Unit))
         } catch (e: Exception) {
@@ -240,7 +236,6 @@ class NoteRepository @Inject constructor(
                 .collection("notes")
                 .document(noteId)
                 .delete()
-                .await()
 
             emit(ResultWrapper.Success(Unit))
         } catch (e: Exception) {
